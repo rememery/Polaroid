@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Win95Button } from "@/components/win95"
 import type { Frame } from "@/components/desktop"
 import { POLAROID } from "@/lib/polaroid-process"
+import { formatMonthDay } from "@/lib/photo-db"
 
 /**
  * The Polaroid Path: every frame of the project laid out as real, thick
@@ -586,7 +587,7 @@ export function PolaroidPath({
                 className="h-6 flex-1 truncate px-2 text-xs"
                 title="Every year on this date"
               >
-                Every {selFrame.dateLabel}
+                Every {formatMonthDay(selFrame.iso)}
               </Win95Button>
               <Win95Button onClick={putBack} className="h-6 px-3 text-xs font-bold">
                 Exit

@@ -39,9 +39,16 @@ export function yesterdayIso(): string {
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-")
 }
 
+/** "Sep 24, 2026": the date printed on a frame. */
 export function formatDate(iso: string): string {
   const [y, m, d] = iso.split("-").map(Number)
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+}
+
+/** "Sep 24": for "every year on this date". */
+export function formatMonthDay(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number)
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric" })
 }
 
 // Downscale an uploaded image to a JPEG blob, capping the longest side, before
