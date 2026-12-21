@@ -14,6 +14,7 @@ export function ReelWindow({
   latestLabel,
   onUpload,
   onFixAll,
+  onImport,
   onOpenAlbum,
   onOpenCalendar,
   onOpenFrame,
@@ -27,6 +28,8 @@ export function ReelWindow({
   latestLabel: string
   onUpload: () => void
   onFixAll: () => void
+  /** Bulk upload: files named by date, e.g. 2026-09-25.jpg */
+  onImport: () => void
   onOpenAlbum: () => void
   onOpenCalendar: () => void
   onOpenFrame: (f: Frame) => void
@@ -100,6 +103,11 @@ export function ReelWindow({
         {authed && (
           <Win95Button onClick={onFixAll} title="Crop and white-balance every frame" className="h-6 px-2.5 whitespace-nowrap text-xs">
             Fix All Frames
+          </Win95Button>
+        )}
+        {authed && (
+          <Win95Button onClick={onImport} title="Upload many frames named by date, e.g. 2026-09-25.jpg" className="h-6 px-2.5 whitespace-nowrap text-xs">
+            Import Frames
           </Win95Button>
         )}
         <Win95Button onClick={onOpenAlbum} className="h-6 px-2.5 whitespace-nowrap text-xs">

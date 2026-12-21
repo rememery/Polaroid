@@ -193,6 +193,41 @@ export function Desktop() {
     })
   }, [photos, authPassword, load])
 
+  // Bulk import: each file's name carries its date (2026-09-25.jpg). A frame
+  // already on that date is replaced; the old file is kept in originals/.
+  const importRef = useRef<HTMLInputElement>(null)
+  const importFrames = useCallback(
+    async (files: File[]) => {
+      const named = files
+        .map((f) => ({ f, date: f.name.match(/(\d{4}-\d{2}-\d{2})/)?.[1] }))
+        .sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""))
+      const unnamed = named.filter((x) => !x.date).map((x) => x.f.name)
+      const todo = named.filter((x): x is { f: File; date: string } => !!x.date && x.date <= todayIso())
+      let done = 0
+      const failed: string[] = []
+      for (const [i, { f, date }] of todo.entries()) {
+        setDialog({ title: "Importing Frames", message: `Adding ${formatDate(date)} (${i + 1} of ${todo.length})…` })
+        try {
+          const { blob } = await prepareFrame(f)
+          await uploadPhoto(blob, date, authPassword)
+          done++
+        } catch {
+          failed.push(formatDate(date))
+        }
+      }
+      await load()
+      setDialog({
+        title: "Import Frames",
+        message:
+          `Imported ${done} frame${done === 1 ? "" : "s"}.` +
+          (failed.length ? ` Couldn't upload: ${failed.join(", ")}.` : "") +
+          (unnamed.length ? ` Skipped ${unnamed.length} file(s) with no date in the name: ${unnamed.slice(0, 5).join(", ")}${unnamed.length > 5 ? "…" : ""}.` : ""),
+        tone: failed.length || unnamed.length ? "error" : "info",
+      })
+    },
+    [authPassword, load],
+  )
+
   const confirmFixAll = useCallback(() => {
     setDialog({
       title: "Fix All Frames?",
@@ -454,6 +489,7 @@ export function Desktop() {
           latestLabel={last ? `Latest: Day ${count} — ${formatDate(last.date)}` : "Waiting for Day 1"}
           onUpload={tryUpload}
           onFixAll={confirmFixAll}
+          onImport={() => importRef.current?.click()}
           onOpenAlbum={openAlbum}
           onOpenCalendar={openCalendar}
           onOpenFrame={openFrame}
@@ -497,6 +533,19 @@ export function Desktop() {
           onOpenFrame={openFrame}
         />
       )}
+
+      <input
+        ref={importRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? [])
+          e.target.value = ""
+          if (files.length) void importFrames(files)
+        }}
+      />
 
       {archiveOpen && (
         <ArchiveWindow
