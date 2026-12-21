@@ -102,3 +102,15 @@ Do these in order, once:
 `/upload/<UPLOAD_KEY>` is a private one-tap upload page for a phone's home screen. It only works
 once an `UPLOAD_KEY` (24+ characters, e.g. `openssl rand -hex 24`) is set in Vercel. It hasn't been
 tested end to end yet.
+
+## Phone upload address
+
+`upload.thedailypolaroid.com/<UPLOAD_KEY>` opens the private upload page
+(also reachable at `thedailypolaroid.com/upload/<UPLOAD_KEY>`).
+
+1. Vercel → project → Settings → Environment Variables: add `UPLOAD_KEY`
+   (24+ random characters), then redeploy.
+2. Vercel → project → Settings → Domains: add `upload.thedailypolaroid.com`.
+3. Namecheap → Advanced DNS: add a CNAME record, host `upload`,
+   value `cname.vercel-dns.com`.
+4. On the phone, open the link in Safari → Share → Add to Home Screen.

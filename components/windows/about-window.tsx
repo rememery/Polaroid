@@ -19,7 +19,7 @@ export function AboutWindow({ onClose }: { onClose: () => void }) {
       onClick={onClose}
     >
       <div
-        className="flex w-full max-w-[400px] flex-col bg-face p-[3px] bevel"
+        className="win95-open flex w-full max-w-[400px] flex-col bg-face p-[3px] bevel"
         style={{
           maxHeight: "min(600px, 88vh)",
           boxShadow:

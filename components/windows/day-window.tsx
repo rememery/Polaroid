@@ -30,7 +30,7 @@ export function DayWindow({
       ref={ref}
       data-window="day"
       onMouseDown={onFocus}
-      className="absolute bg-face p-[3px] bevel left-1 top-[112px] w-[calc(100%-8px)] sm:left-[300px] sm:top-[200px] sm:w-[min(620px,calc(100%-340px))]"
+      className="win95-open absolute bg-face p-[3px] bevel left-1 top-[112px] w-[calc(100%-8px)] sm:left-[300px] sm:top-[200px] sm:w-[min(620px,calc(100%-340px))]"
       style={{
         zIndex: z ?? 18,
         boxShadow:

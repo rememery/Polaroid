@@ -56,7 +56,7 @@ export function ReelWindow({
       ref={ref}
       data-window="reel"
       onMouseDown={onFocus}
-      className="absolute bg-face p-[3px] bevel left-1 top-[96px] w-[calc(100%-8px)] sm:left-[132px] sm:top-[26px] sm:w-[min(1000px,calc(100%-168px))]"
+      className="win95-open absolute bg-face p-[3px] bevel left-1 top-[96px] w-[calc(100%-8px)] sm:left-[132px] sm:top-[26px] sm:w-[min(1000px,calc(100%-168px))]"
       style={{
         zIndex: z ?? 12,
         boxShadow:

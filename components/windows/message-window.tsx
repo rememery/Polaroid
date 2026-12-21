@@ -36,7 +36,7 @@ export function MessageWindow({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[340px] bg-face p-[3px] bevel"
+        className="win95-open w-full max-w-[340px] bg-face p-[3px] bevel"
         style={{
           boxShadow:
             "inset -1px -1px 0 #0a0a0a, inset 1px 1px 0 #ffffff, inset -2px -2px 0 #808080, inset 2px 2px 0 #dfdfdf, 4px 4px 0 rgba(0,0,0,0.4)",

@@ -25,7 +25,7 @@ export function DonateWindow({
       onClick={onClose}
     >
       <div
-        className="flex w-full max-w-[360px] flex-col bg-face p-[3px] bevel"
+        className="win95-open flex w-full max-w-[360px] flex-col bg-face p-[3px] bevel"
         style={{
           maxHeight: "88vh",
           boxShadow:

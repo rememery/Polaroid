@@ -32,7 +32,7 @@ export function Lightbox({
       onClick={onClose}
     >
       <div
-        className="bg-face p-[3px] bevel"
+        className="win95-open bg-face p-[3px] bevel"
         style={{
           width: "min(420px, 90%)",
           boxShadow:

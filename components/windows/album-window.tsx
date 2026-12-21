@@ -26,7 +26,7 @@ export function AlbumWindow({
       ref={ref}
       data-window="album"
       onMouseDown={onFocus}
-      className="absolute bg-face p-[3px] bevel left-1 top-[104px] w-[calc(100%-8px)] sm:left-[236px] sm:top-[300px] sm:w-[min(760px,calc(100%-280px))]"
+      className="win95-open absolute bg-face p-[3px] bevel left-1 top-[104px] w-[calc(100%-8px)] sm:left-[236px] sm:top-[300px] sm:w-[min(760px,calc(100%-280px))]"
       style={{
         zIndex: z ?? 14,
         boxShadow:

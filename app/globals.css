@@ -114,3 +114,80 @@ a:hover {
 .win95-btn:active {
   box-shadow: inset 1px 1px 0 #0a0a0a, inset -1px -1px 0 #ffffff, inset 2px 2px 0 #808080, inset -2px -2px 0 #dfdfdf;
 }
+
+/* 90s CRT power-on flicker when the page first opens. */
+@keyframes crt-on {
+  0% {
+    transform: scale(1, 0.004);
+    filter: brightness(4);
+    opacity: 0.2;
+  }
+  35% {
+    transform: scale(1, 0.004);
+    filter: brightness(4);
+    opacity: 1;
+  }
+  60% {
+    transform: scale(1, 1);
+    filter: brightness(1.8) contrast(1.2);
+  }
+  100% {
+    transform: scale(1, 1);
+    filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body > main:first-of-type,
+  body > div:first-of-type {
+    animation: crt-on 0.65s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+    transform-origin: 50% 50%;
+  }
+}
+
+/* ---- 90s interface feel (never applied to the photos) ---- */
+
+/* Classic pixel arrow everywhere; Win95 used the arrow on buttons too. */
+html,
+button,
+a,
+.cursor-pointer {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='21' shape-rendering='crispEdges'%3E%3Cpath d='M.5 .5v16l4-4 3 7 2-1-3-6.5h5.5z' fill='#fff' stroke='#000'/%3E%3C/svg%3E") 0 0, default;
+}
+input:not([type="file"]):not([type="date"]),
+textarea {
+  cursor: text;
+}
+/* Hourglass while the site is busy (importing, uploading). */
+html.busy,
+html.busy * {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='22' shape-rendering='crispEdges'%3E%3Crect x='.5' y='.5' width='14' height='2' fill='#000080' stroke='#000'/%3E%3Crect x='.5' y='19.5' width='14' height='2' fill='#000080' stroke='#000'/%3E%3Cpath d='M2.5 3v3.5L6 11 2.5 15.5V19h10v-3.5L9 11l3.5-4.5V3z' fill='#fff' stroke='#000'/%3E%3Cpath d='M4 6.5h7L7.5 10zM4 18l3.5-4 3.5 4z' fill='#c0a060'/%3E%3C/svg%3E") 7 11, wait !important;
+}
+
+/* Pressed buttons push their label down-right by a pixel, like the real thing. */
+.win95-btn:active > * {
+  transform: translate(1px, 1px);
+}
+/* Dotted keyboard-focus rectangle inside the button. */
+.win95-btn:focus-visible {
+  outline: 1px dotted #0a0a0a;
+  outline-offset: -5px;
+}
+
+/* Windows open with the chunky stepped zoom of Windows 95. */
+@keyframes win95-open {
+  from {
+    transform: scale(0.35);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .win95-open {
+    animation: win95-open 0.2s steps(5, end) backwards;
+    transform-origin: 50% 0%;
+  }
+}

@@ -63,6 +63,10 @@ export default function PhoneUpload() {
     })()
   }, [key, refresh])
 
+  useEffect(() => {
+    document.documentElement.classList.toggle("busy", stage.kind === "working")
+  }, [stage.kind])
+
   const dayOf = (photos: { date: string }[], date: string) => photos.findIndex((p) => p.date === date) + 1
 
   const onPick = async (file: File) => {

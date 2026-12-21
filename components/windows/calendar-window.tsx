@@ -40,7 +40,7 @@ export function CalendarWindow({
       ref={ref}
       data-window="calendar"
       onMouseDown={onFocus}
-      className="absolute bg-face p-[3px] bevel left-1 top-[104px] w-[calc(100%-8px)] sm:left-[60px] sm:top-[150px] sm:w-[320px]"
+      className="win95-open absolute bg-face p-[3px] bevel left-1 top-[104px] w-[calc(100%-8px)] sm:left-[60px] sm:top-[150px] sm:w-[320px]"
       style={{
         zIndex: z ?? 15,
         boxShadow:

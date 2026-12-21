@@ -228,6 +228,14 @@ export function Desktop() {
     [authPassword, load],
   )
 
+  // Win95 hourglass cursor while a long upload is running.
+  const busyTitle = dialog?.title
+  useEffect(() => {
+    const busy = busyTitle === "Fixing Frames" || busyTitle === "Importing Frames"
+    document.documentElement.classList.toggle("busy", busy)
+    return () => document.documentElement.classList.remove("busy")
+  }, [busyTitle])
+
   const confirmFixAll = useCallback(() => {
     setDialog({
       title: "Fix All Frames?",
