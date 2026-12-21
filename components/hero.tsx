@@ -23,29 +23,32 @@ export function Hero({
 }) {
   return (
     <section className="relative z-[3] flex h-[calc(100svh-30px)] min-h-[520px] flex-col">
-      <header className="pointer-events-none relative z-[40] flex flex-col items-center gap-3 px-4 pt-4 sm:gap-4 sm:pt-6">
+      <header className="pointer-events-none relative z-[40] flex flex-col items-center gap-3 px-2 pt-4 sm:gap-5 sm:px-4 sm:pt-8">
         <img
-          src="/title.png"
+          src="/title-clear.png"
           alt="The Daily Polaroid Project — By: Cam Labrecque"
-          className="w-full max-w-[300px] sm:max-w-[400px]"
+          className="w-full max-w-[290px] sm:max-w-[440px]"
+          style={{ filter: "drop-shadow(2px 2px 0 rgba(0,0,0,0.45))" }}
         />
 
-        <nav className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 sm:gap-2.5">
-          <Win95Button onClick={onAlbum} className="h-8 min-w-[112px] px-3 text-xs font-bold">
-            2026 Frames
-          </Win95Button>
-          <Win95Button onClick={onAbout} className="h-8 min-w-[140px] px-3 text-xs font-bold">
-            About This Project
-          </Win95Button>
-          <Win95Button onClick={onArchive} className="h-8 min-w-[120px] px-3 text-xs font-bold">
-            Archived Media
-          </Win95Button>
-          <Win95Button onClick={onDonate} className="h-8 min-w-[92px] px-3 text-xs font-bold">
-            Donate
-          </Win95Button>
-          <Win95Button onClick={onInspiration} className="h-8 min-w-[112px] px-3 text-xs font-bold">
-            Inspiration
-          </Win95Button>
+        <nav className="pointer-events-auto flex w-full max-w-[380px] items-center justify-center gap-1 sm:w-auto sm:max-w-none sm:flex-wrap sm:gap-2.5">
+          {[
+            { label: "2026 Frames", short: "Frames", on: onAlbum },
+            { label: "About This Project", short: "About", on: onAbout },
+            { label: "Archived Media", short: "Archive", on: onArchive },
+            { label: "Donate", short: "Donate", on: onDonate },
+            { label: "Inspiration", short: "Inspo", on: onInspiration },
+          ].map((b) => (
+            <Win95Button
+              key={b.label}
+              onClick={b.on}
+              aria-label={b.label}
+              className="h-8 flex-1 px-1 text-[11px] font-bold sm:h-8 sm:flex-none sm:px-3 sm:text-xs"
+            >
+              <span className="sm:hidden">{b.short}</span>
+              <span className="hidden sm:inline">{b.label}</span>
+            </Win95Button>
+          ))}
         </nav>
       </header>
 

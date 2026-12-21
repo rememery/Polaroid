@@ -32,31 +32,33 @@ const CHIN = Math.round(CARD_W * POLAROID.chin)
 const CARD_H = PAD + PHOTO_H + CHIN
 const THICK = 6
 const PERSPECTIVE = 1100
-// Where the newest frame rests on load, as a fraction of the path length.
-const HERO = 0.9
-const LEAD = 9 // blank film before the first and after the newest frame
+const LEAD = 6 // blank, undeveloped film before the first frame
+// How far past the front a card travels while it's dealt off the path.
+const EJECT = 1.05 // in card gaps: gone by the time the next frame reaches the front
 
 // Control points of the curve, in SCREEN space: x, y are where the point
 // should appear as fractions of the stage, z is depth in px (negative = away
-// from the viewer). buildPath un-projects them through the perspective. The path starts far away and sweeps
-// toward the viewer, so the past recedes and unexposed film comes forward.
+// from the viewer). buildPath un-projects them through the perspective. The
+// past winds back into the distance; the path ends at "the front", where the
+// newest frame sits fully in view. Cards pushed past the front are dealt off.
 const WIDE: V3[] = [
-  [1.06, 0.04, -1800],
-  [0.9, 0.2, -1150],
-  [0.72, 0.38, -720],
-  [0.53, 0.56, -440],
-  [0.5, 0.77, -250],
-  [0.68, 0.9, -110],
-  [0.94, 0.98, 0],
+  [1.04, 0.12, -1900],
+  [0.8, 0.2, -1300],
+  [0.52, 0.3, -920],
+  [0.3, 0.44, -600],
+  [0.36, 0.58, -340],
+  [0.5, 0.66, -150],
+  [0.57, 0.69, -40],
+  [0.6, 0.7, 0],
 ]
 const TALL: V3[] = [
-  [0.98, 0.3, -1800],
-  [0.62, 0.36, -1150],
-  [0.3, 0.48, -700],
-  [0.44, 0.63, -380],
-  [0.7, 0.76, -230],
-  [0.56, 0.9, -130],
-  [0.24, 1.04, -50],
+  [0.96, 0.24, -1900],
+  [0.62, 0.3, -1200],
+  [0.3, 0.42, -720],
+  [0.38, 0.57, -420],
+  [0.62, 0.66, -210],
+  [0.56, 0.74, -70],
+  [0.5, 0.77, 0],
 ]
 
 type Path = { pts: V3[]; cum: number[]; len: number }
@@ -125,7 +127,23 @@ const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 
-type CardRefs = { el: HTMLElement | null; fog: HTMLElement | null; shade: HTMLElement | null; shown: boolean; lift: number }
+type CardRefs = {
+  el: HTMLElement | null
+  fog: HTMLElement | null
+  shade: HTMLElement | null
+  dev: HTMLElement | null
+  shown: boolean
+  lift: number
+  /** 0 = undeveloped film, 1 = fully developed print */
+  developed: number
+}
+
+/** Small, stable per-card wobble so the path looks laid out by hand. */
+function jitter(key: string): number {
+  let h = 2166136261
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619)
+  return ((h >>> 0) / 4294967295) * 2 - 1
+}
 
 export function PolaroidPath({
   frames,
@@ -139,13 +157,27 @@ export function PolaroidPath({
   const cards = useRef(new Map<string, CardRefs>())
   const slotsRef = useRef<Slot[]>([])
 
-  // Slots: blank film, then every frame oldest → newest, then blank film.
+  // Slots: blank film, then every frame oldest → newest (the newest at the front).
   const slots = useMemo<Slot[]>(() => {
     const s: Slot[] = []
     for (let i = 0; i < LEAD; i++) s.push({ kind: "blank", key: `lead-${i}` })
     frames.forEach((frame, photoIndex) => s.push({ kind: "photo", key: frame.iso, frame, photoIndex }))
-    for (let i = 0; i < LEAD; i++) s.push({ kind: "blank", key: `tail-${i}` })
     return s
+  }, [frames])
+
+  // A tab on the first frame of each month.
+  const monthTags = useMemo(() => {
+    const m = new Map<string, string>()
+    let prev = ""
+    for (const f of frames) {
+      const ym = f.iso.slice(0, 7)
+      if (ym !== prev) {
+        const [y, mo] = ym.split("-").map(Number)
+        m.set(f.iso, new Date(y, mo - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" }))
+        prev = ym
+      }
+    }
+    return m
   }, [frames])
 
   const [selected, setSelected] = useState<number | null>(null) // slot index
@@ -171,7 +203,9 @@ export function PolaroidPath({
     reduced: false,
     dragging: false,
     dragMoved: 0,
-    drift: 1, // idle spool direction: +1 toward the past, -1 back
+    drift: 1, // idle deal direction: +1 toward the past, -1 back
+    lastDeal: 0,
+    rest: 0, // offset the path settles to
   })
 
   // Drop refs for slots that no longer exist.
@@ -182,16 +216,17 @@ export function PolaroidPath({
   }, [slots])
 
   const setRefs = useCallback(
-    (key: string, r: Partial<Pick<CardRefs, "el" | "fog" | "shade">>) => {
+    (key: string, r: Partial<Pick<CardRefs, "el" | "fog" | "shade" | "dev">>) => {
       let c = cards.current.get(key)
       if (!c) {
-        c = { el: null, fog: null, shade: null, shown: true, lift: 0 }
+        c = { el: null, fog: null, shade: null, dev: null, shown: true, lift: 0, developed: 0 }
         cards.current.set(key, c)
       }
       // Ignore detach (null) calls: a remount always brings a fresh element.
       if (r.el) c.el = r.el
       if (r.fog) c.fog = r.fog
       if (r.shade) c.shade = r.shade
+      if (r.dev) c.dev = r.dev
     },
     [],
   )
@@ -207,8 +242,8 @@ export function PolaroidPath({
     s.w = w
     s.h = h
     s.tall = tall
-    s.k = tall ? clamp(w / 520, 0.5, 0.8) : clamp(Math.min(w / 1300, h / 760), 0.55, 1)
-    s.gap = (tall ? 56 : 62) * s.k + 22
+    s.k = tall ? clamp(Math.min(w / 470, h / 760), 0.55, 0.9) : clamp(Math.min(w / 1100, h / 660), 0.6, 1.25)
+    s.gap = (tall ? 58 : 64) * s.k + 22
     s.path = buildPath(tall ? TALL : WIDE, w, h)
     setLayout({ w, h, tall })
   }, [])
@@ -225,20 +260,21 @@ export function PolaroidPath({
     const s = st.current
     const len = s.path?.len ?? 0
     // offset is the arc length of slot 0; slot i sits at offset + i*gap.
-    // Newest frame can't recede past the hero spot; the oldest can come all
-    // the way to the front.
+    // The newest frame rests at the front; scrolling brings older ones up to
+    // the front and deals the newer ones off.
     const newest = frames.length ? LEAD + frames.length - 1 : slots.length - 1
     const oldest = frames.length ? LEAD : 0
-    return { min: len * HERO - newest * s.gap - s.gap, max: len * 0.93 - oldest * s.gap }
+    return { min: len - newest * s.gap, max: len - oldest * s.gap }
   }, [frames.length, slots.length])
 
   // Snap the newest frame to the hero spot on first layout / when frames arrive.
   useEffect(() => {
     const s = st.current
     if (!s.path) return
-    const newest = frames.length ? LEAD + frames.length - 1 : Math.floor(slots.length / 2)
+    const newest = frames.length ? LEAD + frames.length - 1 : slots.length - 1
     if (!s.initialised || frames.length) {
-      s.offset = s.path.len * HERO - newest * s.gap
+      s.offset = s.path.len - newest * s.gap
+      s.rest = s.offset
       s.initialised = true
     }
   }, [frames.length, slots.length, layout.w, layout.h])
@@ -249,8 +285,10 @@ export function PolaroidPath({
     if (s.tall) {
       // Sits under the header (about the top 30% on a phone) with room for
       // the caption bar below.
-      const scale = Math.min(1.15, (s.w * 0.72) / CARD_W, (s.h * 0.56) / CARD_H)
-      return { x: s.w * 0.5, y: s.h * 0.3 + (CARD_H * scale) / 2, scale }
+      // Under the header, with room for the caption bar below.
+      const top = 118
+      const scale = Math.min(1.3, (s.w * 0.8) / CARD_W, (s.h - top - 150) / CARD_H)
+      return { x: s.w * 0.5, y: top + (CARD_H * scale) / 2, scale }
     }
     const scale = Math.min(1.5, (s.h * 0.58) / CARD_H, (s.w * 0.28) / CARD_W)
     return { x: Math.max(s.w * 0.22, (CARD_W * scale) / 2 + 40), y: s.h * 0.58, scale }
@@ -268,21 +306,26 @@ export function PolaroidPath({
       if (path) {
         const { min, max } = bounds()
 
-        // Inertia + soft edges.
+        // Inertia, then settle so one frame sits exactly at the front.
         if (!s.dragging) {
           s.offset += s.vel * dt
           s.vel *= Math.pow(0.04, dt)
           if (s.offset < min) s.offset = lerp(s.offset, min, 1 - Math.pow(0.001, dt))
           if (s.offset > max) s.offset = lerp(s.offset, max, 1 - Math.pow(0.001, dt))
-          // A slow spool when nobody is touching it, like the old film reel.
-          if (!s.reduced && s.sel < 0 && now - s.lastInput > 5000 && Math.abs(s.vel) < 4) {
-            s.offset += 10 * s.drift * dt
-            // Turn around at either end, after a pause.
-            if ((s.drift > 0 && s.offset >= max - 1) || (s.drift < 0 && s.offset <= min + 1)) {
-              s.drift *= -1
-              s.lastInput = now
+          if (Math.abs(s.vel) < 60 && now - s.lastInput > 140) {
+            s.vel = 0
+            const front = path.len
+            let rest = clamp(front - Math.round((front - s.offset) / s.gap) * s.gap, min, max)
+            // Left alone, it deals one frame every few seconds, like a slideshow.
+            if (!s.reduced && s.sel < 0 && now - s.lastInput > 5000 && now - s.lastDeal > 3200) {
+              const next = rest + s.drift * s.gap
+              if (next > max + 1 || next < min - 1) s.drift *= -1
+              else rest = next
+              s.lastDeal = now
             }
+            s.rest = rest
           }
+          if (s.vel === 0) s.offset = lerp(s.offset, s.rest, 1 - Math.pow(0.004, dt))
         }
 
         // Pull-out progress.
@@ -308,7 +351,8 @@ export function PolaroidPath({
           if (!c?.el) continue
           const along = s.offset + i * s.gap
           const isSel = i === s.sel
-          const onPath = along >= -s.gap && along <= path.len + s.gap
+          const front = path.len
+          const onPath = along >= -s.gap && along <= front + s.gap * EJECT
 
           if (!onPath && !isSel) {
             if (c.shown) {
@@ -322,31 +366,48 @@ export function PolaroidPath({
             c.shown = true
           }
 
-          const { p, t } = sample(path, clamp(along, 0, path.len))
-          // Fade cards in/out at the two ends of the path.
-          const endFade = clamp(Math.min(along / (s.gap * 1.5), (path.len - along) / (s.gap * 1.5)), 0, 1)
+          const { p, t } = sample(path, clamp(along, 0, front))
+          const wob = jitter(list[i].key)
+          // Past the front, a card is dealt off: it drops away to one side
+          // and fades, instead of flying into the camera.
+          const out = clamp((along - front) / (s.gap * EJECT), 0, 1)
+          const side = i % 2 ? 1 : -1
+          // Fade in from the far end of the path.
+          const endFade = clamp(along / (s.gap * 1.5), 0, 1) * (1 - Math.pow(out, 1.4))
 
           // Face each card back up the path, turned toward the viewer, like
           // a row of dominoes you can see the faces of.
           let nx = -t[0] * 0.8
           let ny = -t[1] * 0.12
           let nz = 1 - Math.abs(t[2]) * 0.15
+          // The last few cards turn to face you square-on.
+          const facing = clamp((along - (front - s.gap * 3)) / (s.gap * 3), 0, 1)
+          nx *= 1 - facing * 0.85
+          ny *= 1 - facing * 0.85
           const nl = Math.hypot(nx, ny, nz) || 1
           nx /= nl
           ny /= nl
           nz /= nl
           let ry = Math.atan2(nx, nz)
           let rx = -Math.asin(clamp(ny, -1, 1))
-          let rz = Math.atan2(t[1], Math.abs(t[0]) + 0.001) * 0.12
+          let rz = Math.atan2(t[1], Math.abs(t[0]) + 0.001) * 0.12 + wob * 0.045
 
           // Hover lift.
           const want = i === s.hover && !isSel && s.sel < 0 ? 1 : 0
           c.lift = lerp(c.lift, want, 1 - Math.pow(0.0005, dt))
           const lift = c.lift
 
-          let x = p[0]
+          let x = p[0] + wob * 6 * k
           let y = p[1]
           let z = p[2]
+          if (out > 0) {
+            const o2 = out * out
+            x += side * out * s.gap * 1.6
+            y += o2 * s.h * 0.42
+            z -= out * 140
+            rz += side * out * 0.55
+            rx -= out * 0.35
+          }
           let scale = k
           let liftY = -lift * 46 * k
           let liftZ = lift * 30 * k
@@ -368,7 +429,17 @@ export function PolaroidPath({
             `translate3d(${(x - CARD_W / 2).toFixed(1)}px, ${(y - CARD_H / 2).toFixed(1)}px, ${z.toFixed(1)}px) ` +
             `rotateY(${ry.toFixed(4)}rad) rotateX(${rx.toFixed(4)}rad) rotateZ(${rz.toFixed(4)}rad) ` +
             `translate3d(0, ${liftY.toFixed(1)}px, ${liftZ.toFixed(1)}px) scale(${scale.toFixed(4)})`
-          c.el.style.opacity = isSel ? "1" : endFade.toFixed(3)
+          // While a frame is pulled out, the rest of the path steps back.
+          const dim = s.sel >= 0 && !isSel ? 1 - 0.7 * ease(s.pull) : 1
+          c.el.style.opacity = isSel ? "1" : (endFade * dim).toFixed(3)
+
+          // Develop like a real Polaroid: frames near the front (or pulled
+          // out) come up out of the milky grey; far ones stay half-developed.
+          const near = isSel || along > front - s.gap * 4
+          const goal = near ? 1 : 0.62
+          const rate = goal > c.developed ? (isSel ? 2.4 : 0.42) : 0.18
+          c.developed = s.reduced ? goal : clamp(c.developed + Math.sign(goal - c.developed) * rate * dt, Math.min(goal, c.developed), Math.max(goal, c.developed))
+          if (c.dev) c.dev.style.opacity = (1 - c.developed).toFixed(3)
 
           // Distance fog toward the desktop blue, and shading by angle.
           const fog = isSel ? 0 : clamp((-z - 200) / 1700, 0, 0.75)
@@ -467,7 +538,8 @@ export function PolaroidPath({
       while (slots[j] && slots[j].kind !== "photo") j += dir
       if (!slots[j]) return
       // Swap instantly: the old frame drops back, the new one comes out.
-      s.offset = (s.path?.len ?? 0) * HERO - j * s.gap
+      s.offset = (s.path?.len ?? 0) - j * s.gap
+      s.rest = s.offset
       s.sel = j
       s.pull = 0.55
       s.pullDir = 1
@@ -537,6 +609,7 @@ export function PolaroidPath({
               if (st.current.hover === i) st.current.hover = -1
             }}
             onClick={() => (selected === i ? putBack() : pullOut(i))}
+            monthTag={slot.kind === "photo" ? monthTags.get(slot.frame.iso) : undefined}
             interactive={selected == null || selected === i}
             raised={selected === i}
           />
@@ -552,7 +625,7 @@ export function PolaroidPath({
           {frames.length ? (
             <>
               <b>{frames.length} frames</b>
-              {first && latest ? ` · ${first.dateLabel} – ${latest.dateLabel}` : ""}
+              {first && latest ? <span className="hidden sm:inline">{` · ${first.dateLabel} – ${latest.dateLabel}`}</span> : ""}
               <span className="hidden sm:inline"> · Scroll or drag to spool the film. Click a frame to pull it out.</span>
               <span className="sm:hidden"> · Drag to spool. Tap a frame.</span>
             </>
@@ -608,9 +681,11 @@ function PolaroidCard({
   onClick,
   interactive,
   raised,
+  monthTag,
 }: {
   slot: Slot
-  refs: (r: { el?: HTMLElement | null; fog?: HTMLElement | null; shade?: HTMLElement | null }) => void
+  monthTag?: string
+  refs: (r: { el?: HTMLElement | null; fog?: HTMLElement | null; shade?: HTMLElement | null; dev?: HTMLElement | null }) => void
   onEnter: () => void
   onLeave: () => void
   onClick: () => void
@@ -672,6 +747,20 @@ function PolaroidCard({
             boxShadow: "0 0 0 1px #0a0a0a, inset 0 0 18px rgba(0,0,0,0.35)",
           }}
         />
+        {/* Undeveloped film: fades out as the print develops */}
+        <span
+          ref={(el) => refs({ dev: el })}
+          aria-hidden
+          className="absolute block"
+          style={{
+            left: PAD,
+            top: PAD,
+            width: PHOTO_W,
+            height: PHOTO_H,
+            background: "radial-gradient(120% 100% at 35% 30%, #7d8a86 0%, #56625f 55%, #3d4745 100%)",
+            opacity: 1,
+          }}
+        />
         {/* Glossy sheen across the print */}
         <span
           aria-hidden
@@ -698,6 +787,28 @@ function PolaroidCard({
         <span ref={(el) => refs({ shade: el })} aria-hidden className="absolute inset-0 block bg-black" style={{ opacity: 0 }} />
         <span ref={(el) => refs({ fog: el })} aria-hidden className="absolute inset-0 block" style={{ background: "#0a1180", opacity: 0 }} />
       </span>
+
+      {/* Month tab, like a divider in a box of prints */}
+      {monthTag && (
+        <span
+          aria-hidden
+          className="absolute block whitespace-nowrap text-white"
+          style={{
+            left: 10,
+            top: -24,
+            height: 24,
+            padding: "4px 10px 0",
+            fontSize: 13,
+            fontWeight: 700,
+            background: "linear-gradient(90deg, #000080, #1084d0)",
+            boxShadow: "inset 1px 1px 0 rgba(255,255,255,0.35)",
+            transform: `translateZ(${THICK / 2}px)`,
+            backfaceVisibility: "hidden",
+          }}
+        >
+          {monthTag}
+        </span>
+      )}
 
       {/* Back */}
       <span
