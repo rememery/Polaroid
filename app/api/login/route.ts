@@ -1,20 +1,14 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { authorize } from "@/lib/auth"
 
 export const dynamic = "force-dynamic"
 
-// Checks a password against the real server-side secret so the login window can
-// give immediate feedback. This endpoint never grants upload access on its own —
-// every upload is re-checked against the same secret in /api/photos.
+// Checks a password (or the phone link's upload key) so the UI can give
+// immediate feedback. This endpoint never grants access on its own: every
+// write is re-checked on the server.
 export async function POST(request: NextRequest) {
-  const uploadPassword = process.env.UPLOAD_PASSWORD
-  if (!uploadPassword) {
-    return NextResponse.json(
-      { ok: false, error: "Server not configured: set the UPLOAD_PASSWORD environment variable." },
-      { status: 500 },
-    )
-  }
-
   const body = await request.json().catch(() => null)
-  const password = body?.password
-  return NextResponse.json({ ok: typeof password === "string" && password === uploadPassword })
+  const err = authorize(body?.password)
+  if (err?.startsWith("Server")) return NextResponse.json({ ok: false, error: err }, { status: 500 })
+  return NextResponse.json({ ok: !err })
 }

@@ -13,6 +13,7 @@ export function ReelWindow({
   count,
   latestLabel,
   onUpload,
+  onFixAll,
   onOpenAlbum,
   onOpenCalendar,
   onOpenFrame,
@@ -25,6 +26,7 @@ export function ReelWindow({
   count: number
   latestLabel: string
   onUpload: () => void
+  onFixAll: () => void
   onOpenAlbum: () => void
   onOpenCalendar: () => void
   onOpenFrame: (f: Frame) => void
@@ -43,7 +45,7 @@ export function ReelWindow({
   const countLabel = `${count} ${count === 1 ? "frame" : "frames"}`
   const authLabel = authed ? "User: POLAROID" : "Guest — read only"
   const toolbarHint = authed
-    ? "Signed in. Frames are dated automatically, one per day."
+    ? "Signed in. Each frame is dated by the day it was taken."
     : "Uploading is restricted. Sign in from the clock."
 
   return (
@@ -85,14 +87,19 @@ export function ReelWindow({
         {authed && (
           <Win95Button
             onClick={onUpload}
-            title="Add today's frame"
+            title="Add a frame"
             className="flex items-center gap-1.5 h-6 px-2.5 whitespace-nowrap text-xs font-bold"
           >
             <span
               className="w-2.5 h-2.5 bg-[#ff0000] rounded-full"
               style={{ boxShadow: "0 0 0 2px #ffffff, 0 0 0 3px #0a0a0a" }}
             />
-            Add Today&apos;s Frame
+            Add Frame
+          </Win95Button>
+        )}
+        {authed && (
+          <Win95Button onClick={onFixAll} title="Crop and white-balance every frame" className="h-6 px-2.5 whitespace-nowrap text-xs">
+            Fix All Frames
           </Win95Button>
         )}
         <Win95Button onClick={onOpenAlbum} className="h-6 px-2.5 whitespace-nowrap text-xs">

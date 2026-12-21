@@ -1,7 +1,18 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { getAllPhotos, uploadPhoto, todayIso, formatDate, downscale, type Photo } from "@/lib/photo-db"
+import {
+  getAllPhotos,
+  uploadPhoto,
+  todayIso,
+  formatDate,
+  prepareFrame,
+  getArchive,
+  uploadArchive,
+  removeArchive,
+  type Photo,
+  type ArchiveItem,
+} from "@/lib/photo-db"
 import { Hero } from "@/components/hero"
 import { ReelWindow } from "@/components/windows/reel-window"
 import { AlbumWindow } from "@/components/windows/album-window"
@@ -11,6 +22,8 @@ import { AboutWindow } from "@/components/windows/about-window"
 import { DonateWindow } from "@/components/windows/donate-window"
 import { LoginWindow } from "@/components/windows/login-window"
 import { MessageWindow, type DialogState } from "@/components/windows/message-window"
+import { DateWindow } from "@/components/windows/date-window"
+import { ArchiveWindow } from "@/components/windows/archive-window"
 import { Lightbox } from "@/components/windows/lightbox"
 import { Taskbar } from "@/components/taskbar"
 
@@ -27,7 +40,8 @@ const MONTHS = [
   "July", "August", "September", "October", "November", "December",
 ]
 
-export type LightboxState = { url: string; iso: string; day: string; date: string } | null
+/** archiveId is set when the preview shows an Archived Media item. */
+export type LightboxState = { url: string; iso: string; day: string; date: string; archiveId?: string } | null
 export type DayState = { m: number; d: number } | null
 
 export function Desktop() {
@@ -40,6 +54,9 @@ export function Desktop() {
   const [albumOpen, setAlbumOpen] = useState(false)
   const [calendarOpen, setCalendarOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
+  const [archiveOpen, setArchiveOpen] = useState(false)
+  const [archive, setArchive] = useState<ArchiveItem[]>([])
+  const [archiveBusy, setArchiveBusy] = useState<string | null>(null)
   const [donateOpen, setDonateOpen] = useState(false)
   const [loginOpen, setLoginOpen] = useState(false)
   const [loginError, setLoginError] = useState(false)
@@ -110,9 +127,16 @@ export function Desktop() {
   const doUpload = useCallback(
     async (file: File, date: string) => {
       try {
-        const blob = await downscale(file)
+        const { blob, status } = await prepareFrame(file)
         await uploadPhoto(blob, date, authPassword)
         await load()
+        if (status === "as-is") {
+          setDialog({
+            title: "Frame Added",
+            message:
+              "Couldn't find this Polaroid's white border, so the photo was added as-is. For the cleanest result, shoot the whole Polaroid straight on, filling the frame.",
+          })
+        }
       } catch (err) {
         setDialog({
           title: "Upload Failed",
@@ -124,26 +148,91 @@ export function Desktop() {
     [authPassword, load],
   )
 
-  const onFile = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0]
-      e.target.value = ""
-      if (!file) return
-      const date = todayIso()
-      if (photos.some((p) => p.date === date)) {
-        setDialog({
-          title: "Replace Today's Frame?",
-          message: "A frame already exists for today. Replacing it will overwrite the current photo.",
-          confirmLabel: "Replace",
-          onConfirm: () => {
-            void doUpload(file, date)
-          },
-        })
-        return
+  // One-time clean-up of frames uploaded before automatic cropping existed:
+  // crop + white-balance each raw Polaroid photo and save it over its date.
+  // The server keeps every replaced file in originals/.
+  const fixAllFrames = useCallback(async () => {
+    const { loadImage, isAlreadyProcessed, processPolaroid } = await import("@/lib/polaroid-process")
+    let fixed = 0
+    let skipped = 0
+    const failed: string[] = []
+    for (const [i, p] of photos.entries()) {
+      setDialog({ title: "Fixing Frames", message: `Working on ${formatDate(p.date)} (${i + 1} of ${photos.length})…` })
+      try {
+        const res = await fetch(p.url, { cache: "no-store" })
+        if (!res.ok) throw new Error(String(res.status))
+        const { img, w, h } = await loadImage(await res.blob())
+        try {
+          if (isAlreadyProcessed(w, h)) {
+            skipped++
+            continue
+          }
+          const out = await processPolaroid(img, w, h)
+          if (!out) {
+            failed.push(formatDate(p.date))
+            continue
+          }
+          await uploadPhoto(out.blob, p.date, authPassword)
+          fixed++
+        } finally {
+          img.close()
+        }
+      } catch {
+        failed.push(formatDate(p.date))
       }
-      void doUpload(file, date)
+    }
+    await load()
+    setDialog({
+      title: "Fix All Frames",
+      message:
+        `Fixed ${fixed} frame${fixed === 1 ? "" : "s"}.` +
+        (skipped ? ` ${skipped} were already done.` : "") +
+        (failed.length ? ` Couldn't find the border on: ${failed.join(", ")}.` : "") +
+        " The original photos are kept in storage under originals/.",
+      tone: failed.length ? "error" : "info",
+    })
+  }, [photos, authPassword, load])
+
+  const confirmFixAll = useCallback(() => {
+    setDialog({
+      title: "Fix All Frames?",
+      message:
+        "This crops every frame to just the picture and white-balances it, so every Polaroid gets the same border. The original photos are kept in storage.",
+      confirmLabel: "Fix All",
+      onConfirm: () => {
+        void fixAllFrames()
+      },
+    })
+  }, [fixAllFrames])
+
+  // After a file is picked, ask which day it was taken before uploading.
+  const [pendingFile, setPendingFile] = useState<File | null>(null)
+
+  const onFile = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ""
+    if (file) setPendingFile(file)
+  }, [])
+
+  // Suggest the day after the newest frame (the next day in the sequence),
+  // never later than today.
+  const suggestedDate = useMemo(() => {
+    const today = todayIso()
+    const last = photos[photos.length - 1]?.date
+    if (!last) return today
+    const [y, m, d] = last.split("-").map(Number)
+    const next = new Date(y, m - 1, d + 1)
+    const iso = [next.getFullYear(), String(next.getMonth() + 1).padStart(2, "0"), String(next.getDate()).padStart(2, "0")].join("-")
+    return iso < today ? iso : today
+  }, [photos])
+
+  const confirmDate = useCallback(
+    (date: string) => {
+      const file = pendingFile
+      setPendingFile(null)
+      if (file) void doUpload(file, date)
     },
-    [photos, doUpload],
+    [pendingFile, doUpload],
   )
 
   const afterLogin = useCallback(() => {
@@ -212,6 +301,77 @@ export function Desktop() {
   const openAlbum = () => openWindow(setAlbumOpen, "album")
   const openCalendar = () => openWindow(setCalendarOpen, "calendar")
   const openAbout = () => openWindow(setAboutOpen, "about")
+
+  const loadArchive = useCallback(async () => {
+    try {
+      setArchive(await getArchive())
+    } catch (e) {
+      console.warn("archive unavailable", e)
+    }
+  }, [])
+  const openArchive = () => {
+    openWindow(setArchiveOpen, "archive")
+    void loadArchive()
+  }
+
+  const addToArchive = useCallback(
+    async (files: File[]) => {
+      const failed: string[] = []
+      let asIs = 0
+      for (const [i, file] of files.entries()) {
+        setArchiveBusy(`Adding ${i + 1} of ${files.length}…`)
+        try {
+          const { blob, status } = await prepareFrame(file)
+          if (status === "as-is") asIs++
+          await uploadArchive(blob, null, authPassword)
+        } catch (err) {
+          failed.push(`${file.name} (${err instanceof Error ? err.message : "failed"})`)
+        }
+      }
+      setArchiveBusy(null)
+      await loadArchive()
+      if (failed.length || asIs) {
+        setDialog({
+          title: "Add to Archive",
+          message:
+            (failed.length ? `Couldn't add: ${failed.join(", ")}. ` : "") +
+            (asIs ? `${asIs} photo${asIs === 1 ? "" : "s"} had no findable white border and went in as-is.` : ""),
+          tone: failed.length ? "error" : "info",
+        })
+      }
+    },
+    [authPassword, loadArchive],
+  )
+
+  const openArchiveItem = useCallback(
+    (it: ArchiveItem) => {
+      setLightbox({ url: it.url, iso: it.date ?? "", day: "", date: it.date ? formatDate(it.date) : "", archiveId: it.id })
+      focus("lightbox")
+    },
+    [focus],
+  )
+
+  const removeArchiveItem = useCallback(
+    (id: string) => {
+      setDialog({
+        title: "Remove From Archive?",
+        message: "This takes the Polaroid off the site. The file is kept in storage, so it can be restored.",
+        confirmLabel: "Remove",
+        onConfirm: () => {
+          void (async () => {
+            try {
+              await removeArchive(id, authPassword)
+              setLightbox(null)
+              await loadArchive()
+            } catch (err) {
+              setDialog({ title: "Couldn't Remove", message: err instanceof Error ? err.message : "Failed.", tone: "error" })
+            }
+          })()
+        },
+      })
+    },
+    [authPassword, loadArchive],
+  )
   const openDonate = () => setDonateOpen(true)
   const goToVenmo = () => {
     window.open("https://venmo.com/u/Camlabrecque", "_blank", "noopener,noreferrer")
@@ -247,16 +407,6 @@ export function Desktop() {
     [frames],
   )
 
-  // The Hero shows the newest frame that exists — whatever day it's from — so a
-  // fresh upload appears immediately and the slot never goes blank while any
-  // frame exists. (frames are sorted oldest→newest, so the last one is newest.)
-  // Its caption is the photo's OWN date, never anything derived from "today", so
-  // the frame keeps its real date until a newer photo replaces it.
-  const heroFrame = useMemo<Frame | null>(
-    () => (frames.length ? frames[frames.length - 1] : null),
-    [frames],
-  )
-
   const dayKey = day ? `${String(day.m + 1).padStart(2, "0")}-${String(day.d).padStart(2, "0")}` : null
   const dayFrames = useMemo(
     () => (dayKey ? frames.filter((f) => f.iso.slice(5) === dayKey).reverse() : []),
@@ -272,7 +422,7 @@ export function Desktop() {
 
   return (
     <div
-      className="relative w-full min-h-screen overflow-hidden pb-[34px]"
+      className="relative w-full min-h-[100svh] overflow-hidden pb-[30px]"
       style={{
         background: "#0a1180",
         backgroundImage:
@@ -280,10 +430,15 @@ export function Desktop() {
       }}
     >
       <Hero
-        frame={heroFrame}
-        onOpenFrame={openFrame}
+        frames={frames}
+        onEveryYear={(f) => {
+          const [, m, d] = f.iso.split("-").map(Number)
+          setCalMonth(m - 1)
+          openDay(m - 1, d)
+        }}
         onAlbum={openAlbum}
         onAbout={openAbout}
+        onArchive={openArchive}
         onDonate={openDonate}
         onInspiration={openInspiration}
       />
@@ -298,6 +453,7 @@ export function Desktop() {
           count={count}
           latestLabel={last ? `Latest: Day ${count} — ${formatDate(last.date)}` : "Waiting for Day 1"}
           onUpload={tryUpload}
+          onFixAll={confirmFixAll}
           onOpenAlbum={openAlbum}
           onOpenCalendar={openCalendar}
           onOpenFrame={openFrame}
@@ -342,6 +498,19 @@ export function Desktop() {
         />
       )}
 
+      {archiveOpen && (
+        <ArchiveWindow
+          z={zIndex.archive}
+          onFocus={() => focus("archive")}
+          onClose={() => setArchiveOpen(false)}
+          items={archive}
+          authed={authed}
+          busy={archiveBusy}
+          onAdd={(files) => void addToArchive(files)}
+          onOpen={openArchiveItem}
+        />
+      )}
+
       {aboutOpen && <AboutWindow onClose={() => setAboutOpen(false)} />}
 
       {donateOpen && <DonateWindow onClose={() => setDonateOpen(false)} onDonate={goToVenmo} />}
@@ -364,6 +533,17 @@ export function Desktop() {
           state={lightbox}
           onClose={() => setLightbox(null)}
           onThisDay={lightboxThisDay}
+          onRemove={authed && lightbox.archiveId ? () => removeArchiveItem(lightbox.archiveId!) : undefined}
+        />
+      )}
+
+      {pendingFile && (
+        <DateWindow
+          initial={suggestedDate}
+          max={todayIso()}
+          takenDates={new Set(photos.map((p) => p.date))}
+          onConfirm={confirmDate}
+          onClose={() => setPendingFile(null)}
         />
       )}
 

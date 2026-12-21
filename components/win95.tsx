@@ -2,6 +2,7 @@
 
 import type React from "react"
 import { useCallback, useRef } from "react"
+import { POLAROID } from "@/lib/polaroid-process"
 
 /**
  * Makes a window draggable by its title bar. Returns an onMouseDown handler
@@ -122,7 +123,14 @@ export function Win95Button({
   )
 }
 
-/** The polaroid-frame photo tile used on the reel, album, and day windows. */
+/** Height of a Polaroid frame as a multiple of its width. */
+export const FRAME_RATIO = POLAROID.side + POLAROID.pic + POLAROID.chin
+
+/**
+ * The polaroid-frame photo tile used on the reel, album, and day windows.
+ * Every frame has the same real-Polaroid proportions: a square picture, equal
+ * side and top borders, and a thick bottom strip.
+ */
 export function PhotoFrame({
   url,
   topLabel,
@@ -130,7 +138,6 @@ export function PhotoFrame({
   onClick,
   width,
   hoverBg = "#ffffff",
-  aspect = "4 / 5",
 }: {
   url: string
   topLabel: string
@@ -138,31 +145,38 @@ export function PhotoFrame({
   onClick: () => void
   width?: number
   hoverBg?: string
-  /** CSS aspect-ratio for the photo area, e.g. "4 / 5" (portrait) or "1" (square). */
+  /** @deprecated Pictures are always square now. */
   aspect?: string
 }) {
+  const side = `${POLAROID.side * 100}%`
   return (
     <button
       onClick={onClick}
-      className="group relative border-0 cursor-pointer font-[inherit] bg-[color:var(--paper)] p-[9px] pb-[30px]"
+      className="group relative block border-0 p-0 cursor-pointer font-[inherit] bg-[color:var(--paper)]"
       style={{
         width: width ? `${width}px` : "100%",
+        aspectRatio: `1 / ${FRAME_RATIO}`,
         boxShadow: "3px 3px 0 rgba(0,0,0,0.4)",
       }}
     >
       <span
-        className="block w-full transition-colors"
+        className="absolute block transition-colors"
         style={{
-          width: width ? `${width - 18}px` : "100%",
-          aspectRatio: aspect,
+          left: side,
+          width: `${POLAROID.pic * 100}%`,
+          top: `${(POLAROID.side / FRAME_RATIO) * 100}%`,
+          aspectRatio: "1",
           backgroundColor: "#000080",
           backgroundSize: "cover",
           backgroundPosition: "center",
-          boxShadow: "0 0 0 1px #0a0a0a",
+          boxShadow: "inset 0 0 0 1px rgba(0,0,0,0.25)",
           backgroundImage: `url(${url})`,
         }}
       />
-      <span className="absolute left-[9px] right-[9px] bottom-2 flex justify-between text-[11px] text-[#303030]">
+      <span
+        className="absolute flex justify-between gap-1 whitespace-nowrap text-[11px] text-[#303030]"
+        style={{ left: side, right: side, bottom: `${(POLAROID.chin / FRAME_RATIO) * 100 * 0.32}%` }}
+      >
         <span className="font-bold">{topLabel}</span>
         <span>{bottomLabel}</span>
       </span>
