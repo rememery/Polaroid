@@ -115,36 +115,6 @@ a:hover {
   box-shadow: inset 1px 1px 0 #0a0a0a, inset -1px -1px 0 #ffffff, inset 2px 2px 0 #808080, inset -2px -2px 0 #dfdfdf;
 }
 
-/* 90s CRT power-on flicker when the page first opens. */
-@keyframes crt-on {
-  0% {
-    transform: scale(1, 0.004);
-    filter: brightness(4);
-    opacity: 0.2;
-  }
-  35% {
-    transform: scale(1, 0.004);
-    filter: brightness(4);
-    opacity: 1;
-  }
-  60% {
-    transform: scale(1, 1);
-    filter: brightness(1.8) contrast(1.2);
-  }
-  100% {
-    transform: scale(1, 1);
-    filter: none;
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  body > main:first-of-type,
-  body > div:first-of-type {
-    animation: crt-on 0.65s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
-    transform-origin: 50% 50%;
-  }
-}
-
 /* ---- 90s interface feel (never applied to the photos) ---- */
 
 /* Classic pixel arrow everywhere; Win95 used the arrow on buttons too. */

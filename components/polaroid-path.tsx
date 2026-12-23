@@ -32,6 +32,7 @@ const CHIN = Math.round(CARD_W * POLAROID.chin)
 const CARD_H = PAD + PHOTO_H + CHIN
 const THICK = 6
 const PERSPECTIVE = 1100
+const MAX_V = 1600 // fastest the film can spool, px/s
 const LEAD = 6 // blank, undeveloped film before the first frame
 // How far past the front a card travels while it's dealt off the path.
 const EJECT = 1.05 // in card gaps: gone by the time the next frame reaches the front
@@ -42,23 +43,31 @@ const EJECT = 1.05 // in card gaps: gone by the time the next frame reaches the 
 // past winds back into the distance; the path ends at "the front", where the
 // newest frame sits fully in view. Cards pushed past the front are dealt off.
 const WIDE: V3[] = [
-  [1.04, 0.12, -1900],
-  [0.8, 0.2, -1300],
-  [0.52, 0.3, -920],
-  [0.3, 0.44, -600],
-  [0.36, 0.58, -340],
-  [0.5, 0.66, -150],
-  [0.57, 0.69, -40],
-  [0.6, 0.7, 0],
+  [0.6, 0.16, -2900],
+  [0.44, 0.19, -2450],
+  [0.4, 0.235, -2050],
+  [0.54, 0.27, -1700],
+  [0.74, 0.31, -1350],
+  [0.77, 0.385, -1030],
+  [0.55, 0.43, -760],
+  [0.29, 0.49, -530],
+  [0.19, 0.6, -330],
+  [0.31, 0.71, -170],
+  [0.49, 0.74, -65],
+  [0.66, 0.69, 0],
 ]
 const TALL: V3[] = [
-  [0.96, 0.24, -1900],
-  [0.62, 0.3, -1200],
-  [0.3, 0.42, -720],
-  [0.38, 0.57, -420],
-  [0.62, 0.66, -210],
-  [0.56, 0.74, -70],
-  [0.5, 0.77, 0],
+  [0.6, 0.2, -2800],
+  [0.32, 0.225, -2300],
+  [0.27, 0.28, -1850],
+  [0.54, 0.325, -1450],
+  [0.8, 0.38, -1080],
+  [0.74, 0.455, -780],
+  [0.42, 0.5, -560],
+  [0.21, 0.57, -390],
+  [0.27, 0.67, -230],
+  [0.48, 0.735, -100],
+  [0.64, 0.75, 0],
 ]
 
 type Path = { pts: V3[]; cum: number[]; len: number }
@@ -377,7 +386,7 @@ export function PolaroidPath({
 
           // Face each card back up the path, turned toward the viewer, like
           // a row of dominoes you can see the faces of.
-          let nx = -t[0] * 0.8
+          let nx = -t[0] * 0.45
           let ny = -t[1] * 0.12
           let nz = 1 - Math.abs(t[2]) * 0.15
           // The last few cards turn to face you square-on.
@@ -429,6 +438,7 @@ export function PolaroidPath({
             `translate3d(${(x - CARD_W / 2).toFixed(1)}px, ${(y - CARD_H / 2).toFixed(1)}px, ${z.toFixed(1)}px) ` +
             `rotateY(${ry.toFixed(4)}rad) rotateX(${rx.toFixed(4)}rad) rotateZ(${rz.toFixed(4)}rad) ` +
             `translate3d(0, ${liftY.toFixed(1)}px, ${liftZ.toFixed(1)}px) scale(${scale.toFixed(4)})`
+          c.el.style.zIndex = String(isSel && s.pull > 0.1 ? list.length + 1 : i + 1)
           // While a frame is pulled out, the rest of the path steps back.
           const dim = s.sel >= 0 && !isSel ? 1 - 0.7 * ease(s.pull) : 1
           c.el.style.opacity = isSel ? "1" : (endFade * dim).toFixed(3)
@@ -457,7 +467,7 @@ export function PolaroidPath({
   // ---------- input ----------
   const nudge = useCallback((delta: number) => {
     const s = st.current
-    s.vel = clamp(s.vel + delta, -2400, 2400)
+    s.vel = clamp(s.vel + delta, -MAX_V, MAX_V)
     s.lastInput = performance.now()
   }, [])
 
@@ -468,7 +478,7 @@ export function PolaroidPath({
       if (st.current.sel >= 0) return
       e.preventDefault()
       const d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX
-      nudge(d * 7)
+      nudge(d * 4.6)
     }
     el.addEventListener("wheel", onWheel, { passive: false })
     return () => el.removeEventListener("wheel", onWheel)
@@ -490,14 +500,13 @@ export function PolaroidPath({
     const dy = e.clientY - drag.current.y
     const now = performance.now()
     // Moving the pointer down/right pushes the film toward you.
-    const d = s.tall ? dy * 1.4 + dx * 0.5 : dx * 1.2 + dy * 0.8
+    const d = s.tall ? dy * 1.05 + dx * 0.35 : dx * 0.85 + dy * 0.55
     s.offset += d
     s.dragMoved += Math.abs(dx) + Math.abs(dy)
     if (s.dragMoved > 6 && !(e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) {
       ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
     }
     const ddt = Math.max(1, now - drag.current.t) / 1000
-    const MAX_V = 2400
     s.vel = clamp(lerp(s.vel, d / Math.max(ddt, 0.016), 0.35), -MAX_V, MAX_V)
     s.lastInput = now
     drag.current = { ...drag.current, x: e.clientX, y: e.clientY, t: now }
@@ -571,7 +580,6 @@ export function PolaroidPath({
       ref={stageRef}
       className="relative h-full w-full overflow-hidden select-none"
       style={{
-        perspective: `${PERSPECTIVE}px`,
         // clip (not just hidden) so focusing a card can't scroll the stage.
         overflow: "clip",
         touchAction: "none",
@@ -596,7 +604,9 @@ export function PolaroidPath({
         />
       )}
 
-      <div className="absolute inset-0" style={{ transformStyle: "preserve-3d", pointerEvents: "none" }}>
+      {/* Perspective without a shared 3D space: cards stack by z-index, so
+          neighbours can never cut through each other on a tight bend. */}
+      <div className="absolute inset-0" style={{ perspective: `${PERSPECTIVE}px`, pointerEvents: "none" }}>
         {slots.map((slot, i) => (
           <PolaroidCard
             key={slot.key}
@@ -611,7 +621,6 @@ export function PolaroidPath({
             onClick={() => (selected === i ? putBack() : pullOut(i))}
             monthTag={slot.kind === "photo" ? monthTags.get(slot.frame.iso) : undefined}
             interactive={selected == null || selected === i}
-            raised={selected === i}
           />
         ))}
       </div>
@@ -680,7 +689,6 @@ function PolaroidCard({
   onLeave,
   onClick,
   interactive,
-  raised,
   monthTag,
 }: {
   slot: Slot
@@ -690,7 +698,6 @@ function PolaroidCard({
   onLeave: () => void
   onClick: () => void
   interactive: boolean
-  raised: boolean
 }) {
   const photo = slot.kind === "photo"
   const edge = (style: React.CSSProperties, shade: string) => (
@@ -718,7 +725,6 @@ function PolaroidCard({
         willChange: "transform",
         pointerEvents: interactive ? "auto" : "none",
         cursor: photo ? "pointer" : "grab",
-        zIndex: raised ? 5 : undefined,
       }}
     >
       {/* Front */}

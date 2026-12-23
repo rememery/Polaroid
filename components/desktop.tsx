@@ -479,6 +479,7 @@ export function Desktop() {
           setCalMonth(m - 1)
           openDay(m - 1, d)
         }}
+        onOpenFrame={openFrame}
         onAlbum={openAlbum}
         onAbout={openAbout}
         onArchive={openArchive}
